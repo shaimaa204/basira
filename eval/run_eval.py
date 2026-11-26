@@ -27,7 +27,8 @@ from basira.graph import run
 HERE = Path(__file__).parent
 SETS = {
     "dev": HERE / "benchmark.jsonl",      # questions we looked at while improving Basira
-    "holdout": HERE / "holdout.jsonl",    # never used for tuning: the honest score
+    "holdout": HERE / "holdout.jsonl",    # v1: used once for error analysis on 2026-11-26
+    "holdout2": HERE / "holdout2.jsonl",  # v2: never used for tuning: the honest score
 }
 RESULTS_DIR = HERE / "results"
 
@@ -204,7 +205,7 @@ if __name__ == "__main__":
         pause = float(args[k + 1])
         args = args[:k] + args[k + 2:]
     qset = "dev"
-    if "--set" in args:  # dev (default) or holdout
+    if "--set" in args:  # dev (default), holdout or holdout2
         k = args.index("--set")
         qset = args[k + 1]
         args = args[:k] + args[k + 2:]

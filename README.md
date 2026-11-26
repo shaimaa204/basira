@@ -2,7 +2,7 @@
 
 A multi-agent AI data analyst for e-commerce. Ask business questions in Arabic or English; Basira writes the SQL, runs it, reviews its own work, and explains the answer using only numbers that come from the data.
 
-> Work in progress — Phase 2: multi-agent graph, Critic, and benchmark.
+> Work in progress — Phase 2 done (multi-agent graph, Critic, grounding, benchmarks). Next: auto-insights, root-cause analysis, forecasting.
 
 ## How it works
 
@@ -20,7 +20,7 @@ question ─► Router ─► Analyst ──(SQL error: fix and retry)──► 
 | --- | --- |
 | Router | Detects the language in code (never guessed by the LLM) and whether the question is about the data |
 | Analyst | Writes DuckDB SQL from the schema, runs it in a read-only sandbox, fixes its own errors |
-| Critic | Rule checks in code (empty results, averaging order-level values over item-level rows) + an LLM review of whether the SQL answers the question |
+| Critic | Rule checks in code (empty results, missing delivered filter, 0%/100% percentages, averaging order-level values over item-level rows) + an LLM review of whether the SQL answers the question |
 | Reporter | Explains the result. Totals, shares and growth are computed in Python and passed in as facts, so the LLM does no arithmetic |
 | Grounding check | Every number in the answer must match the result table or the computed facts; otherwise the answer is rewritten |
 
@@ -30,35 +30,42 @@ Asked *"Which state has the longest average delivery time?"*, the first version 
 
 ## Evaluation
 
-Two question sets, Arabic and English, easy to hard, each with hand-written gold SQL. A question passes when Basira's result contains the gold result.
+Three question sets, Arabic and English, easy to hard, each with hand-written gold SQL. A question passes when Basira's result contains the gold result.
 
-- `eval/benchmark.jsonl` (dev, 15 questions): used while improving Basira.
-- `eval/holdout.jsonl` (holdout, 15 questions): never used for tuning. This is the honest score.
+| Set | Questions | Role |
+| --- | --- | --- |
+| `eval/benchmark.jsonl` (dev) | 15 | Used while improving Basira |
+| `eval/holdout.jsonl` (holdout v1) | 15 | Run once, then used for error analysis |
+| `eval/holdout2.jsonl` (holdout v2) | 20 | Never used for tuning: the honest score |
 
 Business definitions shared by the agents and the benchmark:
 - Order-based metrics (revenue, orders, payments, reviews, delivery) count only delivered orders.
 - "State" means the customer's state unless the question is about sellers.
 - Revenue = sum of item prices (freight excluded).
 
-The first benchmark run exposed that four gold queries ignored the delivered-only rule the agents follow. Those gold queries were corrected; the remaining real error (revenue by seller state instead of customer state) led to the "state" rule.
-
 ```bat
-python -m eval.run_eval
-python -m eval.run_eval --set holdout
-
+python -m eval.run_eval --set holdout2
 set "BASIRA_NO_CRITIC=1"
-python -m eval.run_eval --set holdout
+python -m eval.run_eval --set holdout2
 set "BASIRA_NO_CRITIC="
 ```
 
-Metrics reported: execution accuracy (overall, by difficulty, by language), SQL errors self-fixed, Critic rejections, ungrounded numbers caught, answer-language accuracy, LLM calls and latency per question.
+### Results
 
-| Setup | Dev set | Holdout set |
-| --- | --- | --- |
-| Without Critic | _to be measured_ | _to be measured_ |
-| With Critic | 100% (15/15) | _to be measured_ |
+| Date | Model | Set | Without Critic | With Critic |
+| --- | --- | --- | --- | --- |
+| 2026-11-26 | gpt-oss-20b | holdout v1 | 86.7% (13/15), 3.0k tokens/q | 86.7% (13/15), 4.4k tokens/q |
+| | gpt-oss-120b | dev | not measured | 100% (15/15) |
+| _next_ | gpt-oss-120b | holdout v2 | _to be measured_ | _to be measured_ |
 
-Model: `openai/gpt-oss-120b` on Groq. Reasoning effort is `medium` for the Analyst and Critic and `low` elsewhere, to stay inside the free daily token limit.
+### What the first holdout run taught us
+
+Same accuracy with and without the Critic, but different failures:
+- **Critic helped:** without it, the Analyst forgot the delivered-orders filter on "total revenue in 2018". The Critic rejected it and the retry was correct.
+- **Critic missed:** a percentage query applied its condition before dividing, so the result was exactly 100%. The LLM reviewer approved it.
+- **Benchmark flaw:** "which day has the most delivered orders" was ambiguous (purchase day vs delivery day). The question was reworded.
+
+Changes made after this analysis, all general rather than tuned to one question: two new code checks in the Critic (a percentage of exactly 0% or 100%; a missing delivered-orders filter). All 50 gold queries pass the checks, and the checks still catch the original item-level averaging bug. Because holdout v1 informed these changes, it is no longer a clean test; holdout v2 is.
 
 ## Data
 
