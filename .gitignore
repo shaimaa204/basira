@@ -1,0 +1,14 @@
+# Data stays out of git (download it from Kaggle / the Olist repo)
+data/raw/*.csv
+data/*.duckdb
+data/*.duckdb.wal
+
+# Secrets
+.env
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.ipynb_checkpoints/
