@@ -31,6 +31,10 @@ def describe() -> str:
             [name],
         ).fetchall()
         for col, dtype in cols:
+            # IDs and zip codes are long random strings: examples waste tokens and teach nothing
+            if col.endswith("_id") or "zip_code" in col or dtype in ("DOUBLE", "BIGINT") and name == "geolocation":
+                lines.append(f"- {col} ({dtype})")
+                continue
             samples = con.execute(
                 f'SELECT DISTINCT "{col}" FROM "{name}" '
                 f'WHERE "{col}" IS NOT NULL LIMIT {SAMPLE_VALUES}'

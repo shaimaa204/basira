@@ -1,86 +1,63 @@
-"""Phase 1 analyst: question -> SQL -> run (with self-correction) -> explanation."""
-from dataclasses import dataclass, field
-
-import pandas as pd
-
+"""Analyst: writes DuckDB SQL, runs it, and fixes its own errors."""
 from basira.config import SCHEMA_PATH
 from basira.llm import chat
 from basira.tools.sql_runner import clean_sql, run_sql
 
-MAX_ATTEMPTS = 3
-PREVIEW_ROWS = 30
-
-SQL_SYSTEM = """You are an expert data analyst writing DuckDB SQL for an e-commerce database.
+ANALYST_SYSTEM = """You are an expert data analyst writing DuckDB SQL for an e-commerce database.
 
 {schema}
 
-Rules:
-- Return ONLY one SQL query, no explanation, no markdown.
-- Use only the tables and columns listed above.
-- Prefer the `sales` view for revenue, categories, states and sellers.
-- Revenue = SUM(price). Count orders with COUNT(DISTINCT order_id).
-- Unless the user asks otherwise, consider only order_status = 'delivered' for revenue.
-- Use date_trunc('month', order_purchase_timestamp) for monthly trends.
-- Round money to 2 decimals and add ORDER BY and LIMIT 20 for rankings.
-- The user may write in Arabic or English; the SQL is always in English.
-"""
+Data model rules (important):
+- `sales` has ONE ROW PER ORDER ITEM. An order with 3 items appears 3 times.
+  Use it for revenue by category, product, seller or state: revenue = SUM(price).
+- For PER-ORDER metrics (delivery time, number of orders, late orders, order value,
+  payments, review scores) use the `orders` table (join customers / payments / reviews),
+  or aggregate `sales` to one row per order first. Never AVG an order-level value over `sales`.
+- Count orders with COUNT(DISTINCT order_id). Count customers with COUNT(DISTINCT customer_unique_id).
+- Business definition: every order-based metric (revenue, orders, payments, reviews, delivery)
+  uses only order_status = 'delivered', unless the user asks otherwise.
+- "State" or "region" means the CUSTOMER's state (customer_state), unless the question is
+  explicitly about sellers.
+- Delivery days = date_diff('day', order_purchase_timestamp, order_delivered_customer_date).
+- Late order = order_delivered_customer_date > order_estimated_delivery_date.
+- Use date_trunc('month', ...) for monthly trends.
+- Round money and averages to 2 decimals. Rankings: ORDER BY ... DESC LIMIT 20.
 
-EXPLAIN_SYSTEM = """You are Basira, an AI data analyst. Explain the query result to a business user.
-- Answer in the SAME language as the question (Arabic question -> Arabic answer).
-- Lead with the direct answer, then 2-4 short bullet points of insight.
-- Use ONLY numbers that appear in the result table. Never invent numbers.
-- Currency is Brazilian Real (BRL).
-"""
+Return ONLY one SQL query, no explanation, no markdown. The SQL is always in English
+even if the question is in Arabic."""
 
-
-@dataclass
-class AnalystResult:
-    question: str
-    sql: str = ""
-    data: pd.DataFrame | None = None
-    answer: str = ""
-    attempts: int = 0
-    errors: list[str] = field(default_factory=list)
-
-    @property
-    def ok(self) -> bool:
-        return self.data is not None
+MAX_SQL_ATTEMPTS = 3
 
 
-def _load_schema() -> str:
+def _schema() -> str:
     if not SCHEMA_PATH.exists():
         raise RuntimeError("data/schema.md not found. Run: python -m basira.data.schema")
     return SCHEMA_PATH.read_text(encoding="utf-8")
 
 
-def ask(question: str) -> AnalystResult:
-    result = AnalystResult(question=question)
-    system = SQL_SYSTEM.format(schema=_load_schema())
+def analyst_node(state: dict) -> dict:
+    question = state["question"]
+    attempts = state.get("sql_attempts", 0) + 1
     prompt = f"Question: {question}"
 
-    for attempt in range(1, MAX_ATTEMPTS + 1):
-        result.attempts = attempt
-        sql = clean_sql(chat(system, prompt))
-        result.sql = sql
-        try:
-            result.data = run_sql(sql)
-            break
-        except Exception as exc:  # feed the error back so the LLM can fix its SQL
-            error = f"{type(exc).__name__}: {exc}"
-            result.errors.append(error)
-            prompt = (
-                f"Question: {question}\n\nYour previous SQL:\n{sql}\n\n"
-                f"It failed with this error:\n{error}\n\nWrite a corrected query."
-            )
+    if state.get("sql_error"):
+        prompt += (
+            f"\n\nYour previous SQL:\n{state['sql']}\n\nIt failed with this error:\n"
+            f"{state['sql_error']}\n\nWrite a corrected query."
+        )
+    elif state.get("critic_feedback") and not state.get("approved", True):
+        prompt += (
+            f"\n\nYour previous SQL:\n{state['sql']}\n\nA reviewer rejected it:\n"
+            f"{state['critic_feedback']}\n\nWrite a corrected query."
+        )
 
-    if not result.ok:
-        result.answer = "I could not answer this question after several attempts."
-        return result
-
-    preview = result.data.head(PREVIEW_ROWS).to_markdown(index=False)
-    result.answer = chat(
-        EXPLAIN_SYSTEM,
-        f"Question: {question}\n\nSQL used:\n{result.sql}\n\n"
-        f"Result ({len(result.data)} rows, first {PREVIEW_ROWS} shown):\n{preview}",
-    )
-    return result
+    sql = clean_sql(chat(ANALYST_SYSTEM.format(schema=_schema()), prompt, effort="medium"))
+    trace = list(state.get("trace", []))
+    try:
+        data = run_sql(sql)
+        trace.append(f"analyst: attempt {attempts} ran OK ({len(data)} rows)")
+        return {"sql": sql, "data": data, "sql_error": "", "sql_attempts": attempts, "trace": trace}
+    except Exception as exc:
+        error = f"{type(exc).__name__}: {exc}"
+        trace.append(f"analyst: attempt {attempts} failed: {error[:120]}")
+        return {"sql": sql, "data": None, "sql_error": error, "sql_attempts": attempts, "trace": trace}
