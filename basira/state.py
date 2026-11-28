@@ -7,7 +7,9 @@ import pandas as pd
 class BasiraState(TypedDict, total=False):
     question: str
     language: str              # "ar" or "en", detected by code
-    intent: str                # "data" or "out_of_scope"
+    intent: str                # data | why | forecast | insights | out_of_scope
+    method: str                # how a non-SQL answer was computed
+    analysis_ok: bool
 
     sql: str
     data: pd.DataFrame | None

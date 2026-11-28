@@ -23,6 +23,21 @@ REPORTER_SYSTEM = """You are Basira, an AI data analyst explaining a result to a
   that are not in the result).
 - Keep codes (state codes, category names) as they appear in the data."""
 
+INTENT_HINT = {
+    "why": (
+        "This is a root cause analysis. Explain: (1) the total change, (2) whether it came mostly "
+        "from the number of orders (volume) or from the order value, (3) the two or three segments "
+        "that contributed most, and one that moved against the trend if any. Call them "
+        "contributions, not proven causes, and end with what to check next. If the facts say the "
+        "analysis cannot be done, explain why in one or two sentences."
+    ),
+    "forecast": (
+        "This is a forecast. Give the forecast for each month with its range, then how reliable it "
+        "is using the backtest facts (chosen model and its error vs the naive baseline), then the "
+        "limitation in one sentence."
+    ),
+}
+
 OUT_OF_SCOPE = {
     "ar": "هاد السؤال برّا البيانات اللي عندي. بقدر أجاوب عن الطلبات والمبيعات والزبائن والتقييمات والشحن والبائعين بالمتجر.",
     "en": "That question is outside the data I have. I can answer questions about orders, sales, customers, reviews, delivery and sellers of the store.",
@@ -40,20 +55,26 @@ def reporter_node(state: dict) -> dict:
     if state.get("intent") == "out_of_scope":
         trace.append("reporter: out of scope")
         return {"answer": OUT_OF_SCOPE[lang], "trace": trace, "ungrounded": []}
-    if state.get("data") is None:
+    intent = state.get("intent", "data")
+    data = state.get("data")
+    if data is None and not (intent in INTENT_HINT and state.get("facts")):
         trace.append("reporter: no usable result")
         return {"answer": FAILED[lang], "trace": trace, "ungrounded": []}
 
-    data = state["data"]
     facts = state.get("facts") or compute_facts(data)
     attempts = state.get("report_attempts", 0) + 1
+    how = f"SQL used:\n{state['sql']}" if state.get("sql") else f"Method: {state.get('method', '')}"
+    table = (
+        f"Result ({len(data)} rows, first {PREVIEW_ROWS} shown):\n{data.head(PREVIEW_ROWS).to_markdown(index=False)}\n\n"
+        if data is not None and len(data) else ""
+    )
     prompt = (
-        f"Question: {state['question']}\n\nSQL used:\n{state['sql']}\n\n"
-        f"Result ({len(data)} rows, first {PREVIEW_ROWS} shown):\n"
-        f"{data.head(PREVIEW_ROWS).to_markdown(index=False)}\n\n"
+        f"Question: {state['question']}\n\n{how}\n\n{table}"
         "Computed facts (already correct, use them instead of calculating):\n- "
         + "\n- ".join(facts)
     )
+    if intent in INTENT_HINT:
+        prompt += f"\n\nHow to answer: {INTENT_HINT[intent]}"
     if state.get("ungrounded"):
         prompt += (
             "\n\nYour previous answer used numbers that are not in the result or the facts: "

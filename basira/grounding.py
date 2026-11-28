@@ -34,7 +34,7 @@ def _allowed_values(df: pd.DataFrame | None, facts: list[str], question: str) ->
         for col in df.columns:
             s = df[col]
             if pd.api.types.is_numeric_dtype(s) and not pd.api.types.is_bool_dtype(s):
-                values.extend(s.dropna().astype(float).tolist())
+                values.extend(s.dropna().astype(float).abs().tolist())
             else:
                 values.extend(v for _, v in extract_numbers(" ".join(map(str, s.head(200)))))
     return np.array(values, dtype=float) if values else np.array([0.0])

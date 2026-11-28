@@ -2,7 +2,7 @@
 
 A multi-agent AI data analyst for e-commerce. Ask business questions in Arabic or English; Basira writes the SQL, runs it, reviews its own work, and explains the answer using only numbers that come from the data.
 
-> Work in progress — Phase 2 done (multi-agent graph, Critic, grounding, benchmarks). Next: auto-insights, root-cause analysis, forecasting.
+> Work in progress — Phase 3 done (auto-insights, root-cause analysis, forecasting). Next: web interface, PDF reports, deployment.
 
 ## How it works
 
@@ -21,12 +21,31 @@ question ─► Router ─► Analyst ──(SQL error: fix and retry)──► 
 | Router | Detects the language in code (never guessed by the LLM); sends questions about store concepts straight to the Analyst and asks the LLM only about the rest |
 | Analyst | Writes DuckDB SQL from the schema, runs it in a read-only sandbox, fixes its own errors |
 | Critic | Rule checks in code (empty results, missing delivered filter, 0%/100% percentages, averaging order-level values over item-level rows) + an LLM review of whether the SQL answers the question |
+| Analysis | Runs the code-based analyses (insights, root cause, forecast); the LLM only extracts the metric, month and horizon |
 | Reporter | Explains the result. Totals, shares and growth are computed in Python and passed in as facts, so the LLM does no arithmetic |
 | Grounding check | Every number in the answer must match the result table or the computed facts; otherwise the answer is rewritten |
 
 ### A real bug the Critic catches
 
 Asked *"Which state has the longest average delivery time?"*, the first version averaged delivery days over the item-level `sales` view, so orders with many items counted several times. It answered **AP (28.22 days)**. The correct per-order answer is **RR (29.34 days)**. The Critic now rejects that query and the Analyst rewrites it on the `orders` table.
+
+## Beyond questions: insights, root causes, forecasts
+
+The Router recognises three kinds of request that are answered by analysis code instead of a single SQL query. In all three, every number is computed in Python; the LLM only reads the request and writes the explanation, and the grounding check still applies.
+
+| Ask | Example | What runs |
+| --- | --- | --- |
+| Briefing | `python ask.py --insights` · "What should I know about the store?" | Ten candidate findings computed in code (growth, peak month, concentration, late deliveries vs reviews, slowest states, category movers, repeat customers, freight burden, payments, data coverage). The LLM picks and phrases the top five; any insight with an invented number is dropped. |
+| Why did it change? | "Why did revenue drop in June 2018?" · "ليش نزلت المبيعات بشهر 6 سنة 2018؟" | Exact decomposition of the change: volume (number of orders) vs value (average order value), then the segments that contributed most by category, customer state and seller state, plus segments that moved against the trend. |
+| Forecast | "Forecast revenue for the next 3 months" | Four candidate models (naive, moving average, exponential smoothing, damped trend) compared by rolling backtest; the best one forecasts, with an approximate 95% range and its backtest error next to the naive baseline. |
+
+Example: June 2018 revenue fell 121,466.83 BRL (-12.4%) vs May. 78% of the fall came from fewer orders and 22% from a lower average order value. By customer state, SP accounts for 69% of the drop.
+
+**Data coverage matters.** The data has very few orders in late 2016 and stops on 2018-10-17, so September and October 2018 look like a collapse. All three analyses use only the run of complete months (2017-01 to 2018-08) and refuse to compare incomplete ones.
+
+**An honest forecast.** The first version used a trend model only. Its backtest on the last 3 months was worse than simply repeating last month (16.7% vs 14.5% error), because it extrapolated 2017's fast growth into a flatter 2018. Model choice now goes through a rolling backtest over four origins: the damped trend wins for revenue (9.6% vs 10.8% naive) and simple smoothing wins for orders (6.5% vs 7.0%). Twenty months are too few to learn yearly seasonality, and the forecast says so.
+
+Tests for the analysis code (no LLM needed): `python -m pytest -q`.
 
 ## Evaluation
 
@@ -102,6 +121,7 @@ basira/
 ├── basira/
 │   ├── graph.py        # LangGraph wiring
 │   ├── agents/         # router, analyst, critic, reporter
+│   ├── insights/       # auto-insights, root cause, forecasting (pure Python)
 │   ├── facts.py        # numbers computed in code for the reporter
 │   ├── grounding.py    # checks every number in the answer
 │   ├── tools/          # read-only SQL runner

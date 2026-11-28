@@ -1,14 +1,17 @@
 """The Basira agent graph.
 
-    router -> analyst -(error, retry)-> analyst
+    router -> analyst -(error, retry)-> analyst          (questions answered with SQL)
                       -> critic -(rejected, retry)-> analyst
                                 -> reporter -(ungrounded numbers, retry)-> reporter -> END
+           -> analysis -> reporter                     (why / forecast: computed in Python)
+           -> analysis -> END                          (insights: grounded inside the module)
 """
 import os
 import time
 
 from langgraph.graph import END, START, StateGraph
 
+from basira.agents.analysis import analysis_node
 from basira.agents.analyst import MAX_SQL_ATTEMPTS, analyst_node
 from basira.agents.critic import MAX_CRITIC_ROUNDS, critic_node
 from basira.agents.reporter import MAX_REPORT_ATTEMPTS, reporter_node
@@ -17,7 +20,16 @@ from basira.state import BasiraState
 
 
 def after_router(state: BasiraState) -> str:
-    return "analyst" if state.get("intent") == "data" else "reporter"
+    intent = state.get("intent")
+    if intent == "data":
+        return "analyst"
+    if intent in ("why", "forecast", "insights"):
+        return "analysis"
+    return "reporter"
+
+
+def after_analysis(state: BasiraState) -> str:
+    return END if state.get("intent") == "insights" else "reporter"
 
 
 def critic_enabled() -> bool:
@@ -51,9 +63,11 @@ def build_graph():
     g.add_node("analyst", analyst_node)
     g.add_node("critic", critic_node)
     g.add_node("reporter", reporter_node)
+    g.add_node("analysis", analysis_node)
 
     g.add_edge(START, "router")
-    g.add_conditional_edges("router", after_router, ["analyst", "reporter"])
+    g.add_conditional_edges("router", after_router, ["analyst", "analysis", "reporter"])
+    g.add_conditional_edges("analysis", after_analysis, ["reporter", END])
     g.add_conditional_edges("analyst", after_analyst, ["analyst", "critic", "reporter"])
     g.add_conditional_edges("critic", after_critic, ["analyst", "reporter"])
     g.add_conditional_edges("reporter", after_reporter, ["reporter", END])

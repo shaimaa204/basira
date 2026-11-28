@@ -1,9 +1,15 @@
-"""Router: detects the language (in code) and whether the question needs the data.
+"""Router: detects the language (in code) and what kind of request this is.
 
-Most questions mention something the store obviously has (orders, revenue, reviews...),
-so a keyword check routes them to the Analyst without spending an LLM call. Only questions
-with none of those words go to the LLM, which is told to say "data" when in doubt: wrongly
-refusing a real question is worse than trying to answer an odd one.
+Intents:
+- forecast      "forecast revenue for the next 3 months"      -> forecasting module
+- why           "why did revenue drop in June 2018?"         -> root cause analysis
+- insights      "what should I know about my store?"         -> auto-insights briefing
+- data          any other question about the store           -> SQL analyst
+- out_of_scope  clearly unrelated (weather, poems...)
+
+Keyword rules decide almost every question for free. Only questions that match nothing
+go to the LLM, which is told to say "data" when in doubt: wrongly refusing a real
+question is worse than trying to answer an odd one.
 """
 import re
 
@@ -11,6 +17,22 @@ from basira.llm import chat_json
 
 ARABIC = re.compile(r"[؀-ۿ]")
 
+FORECAST_WORDS = re.compile(
+    r"forecast|predict|projection|next (?:month|quarter|year|\d+ months)|coming months|"
+    r"توقع|تنبؤ|تنبأ|الشهر الجاي|الشهور الجاية|الأشهر الجاية|الاشهر الجاية|الأشهر القادمة|المستقبل",
+    re.IGNORECASE,
+)
+WHY_WORDS = re.compile(r"\bwhy\b|what caused|reason|ليش|لماذا|ليه|سبب|أسباب|اسباب", re.IGNORECASE)
+CHANGE_WORDS = re.compile(
+    r"drop|fell|fall|decline|decreas|increas|rise|rose|grew|grow|jump|spike|change|go up|go down|went up|went down|"
+    r"نزل|انخفض|ارتفع|زاد|زادت|قل|قلت|تغير|هبط|هبوط|صعد|طلع|نقص",
+    re.IGNORECASE,
+)
+INSIGHT_WORDS = re.compile(
+    r"insight|overview|summary|summari[sz]e|highlights|key findings|what should i know|brief me|"
+    r"ملاحظات|ملخص|لخص|لخّص|نظرة عامة|أهم النتائج|اهم النتائج|شو لازم أعرف|شو لازم اعرف",
+    re.IGNORECASE,
+)
 DATA_WORDS = re.compile(
     r"\b(?:order|revenue|sales?|sold|sell|customer|client|seller|vendor|product|item|categor|"
     r"review|rating|score|star|deliver|shipping|ship|freight|late|estimated|payment|paid|"
@@ -36,6 +58,12 @@ def detect_language(text: str) -> str:
 
 def route(question: str) -> tuple[str, str]:
     """Return (intent, how_decided)."""
+    if FORECAST_WORDS.search(question):
+        return "forecast", "keywords"
+    if WHY_WORDS.search(question) and CHANGE_WORDS.search(question):
+        return "why", "keywords"
+    if INSIGHT_WORDS.search(question):
+        return "insights", "keywords"
     if DATA_WORDS.search(question):
         return "data", "keywords"
     intent = chat_json(ROUTER_SYSTEM, question).get("intent", "data")
