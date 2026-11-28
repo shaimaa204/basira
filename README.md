@@ -18,7 +18,7 @@ question ─► Router ─► Analyst ──(SQL error: fix and retry)──► 
 
 | Agent | Job |
 | --- | --- |
-| Router | Detects the language in code (never guessed by the LLM) and whether the question is about the data |
+| Router | Detects the language in code (never guessed by the LLM); sends questions about store concepts straight to the Analyst and asks the LLM only about the rest |
 | Analyst | Writes DuckDB SQL from the schema, runs it in a read-only sandbox, fixes its own errors |
 | Critic | Rule checks in code (empty results, missing delivered filter, 0%/100% percentages, averaging order-level values over item-level rows) + an LLM review of whether the SQL answers the question |
 | Reporter | Explains the result. Totals, shares and growth are computed in Python and passed in as facts, so the LLM does no arithmetic |
@@ -52,11 +52,17 @@ set "BASIRA_NO_CRITIC="
 
 ### Results
 
+**Headline (holdout v2, never used for tuning, `gpt-oss-120b`): the Critic raises execution accuracy from 75% to 90%, and on hard questions from 40% to 80%, for 21% more tokens.**
+
 | Date | Model | Set | Without Critic | With Critic |
 | --- | --- | --- | --- | --- |
-| 2026-11-26 | gpt-oss-20b | holdout v1 | 86.7% (13/15), 3.0k tokens/q | 86.7% (13/15), 4.4k tokens/q |
-| | gpt-oss-120b | dev | not measured | 100% (15/15) |
-| _next_ | gpt-oss-120b | holdout v2 | _to be measured_ | _to be measured_ |
+| 2026-11-28 | gpt-oss-120b | holdout v2 (20) | 75.0% (15/20) · hard 40% · 3.0k tokens/q · 11.5 s/q | **90.0% (18/20)** · hard 80% · 3.6k tokens/q · 19.0 s/q |
+| 2026-11-26 | gpt-oss-20b | holdout v1 (15) | 86.7% (13/15) · 3.0k tokens/q | 86.7% (13/15) · 4.4k tokens/q |
+| 2026-11-26 | gpt-oss-120b | dev (15) | not measured | 100% (15/15) |
+
+On holdout v2 the Critic rejected the first query for two hard questions (category with the best average review, seller state with the longest delivery) and both retries were correct. Without it, three hard or medium questions failed.
+
+The two remaining failures were the same in both runs and were not SQL errors: the Router classified two valid English questions (review score of late orders, days delivered before the estimate) as out of scope, so no query was written. The Router now routes questions that mention store concepts (orders, reviews, delivery, revenue...) straight to the Analyst without an LLM call, and the LLM is only asked about questions with none of those words, with "data" as the default when in doubt. The 90% above was measured before this fix; a new holdout set is needed to measure its effect.
 
 ### What the first holdout run taught us
 
