@@ -2,7 +2,7 @@
 
 A multi-agent AI data analyst for e-commerce. Ask business questions in Arabic or English; Basira writes the SQL, runs it, reviews its own work, and explains the answer using only numbers that come from the data.
 
-> Work in progress — Phase 3 done (auto-insights, root-cause analysis, forecasting). Next: web interface, PDF reports, deployment.
+> Web interface done; deploying as a Hugging Face Space.
 
 ## How it works
 
@@ -112,6 +112,23 @@ python -m basira.data.load
 python -m basira.data.schema
 python ask.py --trace "Which state has the longest average delivery time?"
 ```
+
+Web interface:
+
+```bat
+streamlit run app/streamlit_app.py
+```
+
+The app has a chat in Arabic or English (each answer with a chart, the SQL or method, the computed facts, the agent steps and a CSV download), a briefing tab with the auto-insights, and KPI tiles computed in code. Answers are cached, so a repeated question does not spend the model quota again.
+
+## Run with Docker
+
+```bash
+docker build -t basira .
+docker run -p 8501:8501 -e GROQ_API_KEY=your_key basira
+```
+
+The image downloads the Olist data and builds the database at build time (`python -m basira.data.bootstrap`), so the container starts ready. `deploy/huggingface/` holds the two files of the Hugging Face Space, which builds this repository straight from GitHub. On the public demo each visitor gets 15 questions (`BASIRA_MAX_QUESTIONS`), so the shared free model quota lasts; locally there is no limit, and repeated questions are served from a cache.
 
 ## Project structure
 
