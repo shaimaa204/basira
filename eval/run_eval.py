@@ -117,7 +117,7 @@ def run_with_rate_limit(question: str, max_waits: int = 3) -> dict:
 
 
 def main(ids: list[str], pause: float, qset: str = "dev") -> None:
-    questions = [json.loads(l) for l in SETS[qset].read_text(encoding="utf-8").splitlines() if l.strip()]
+    questions = [json.loads(line) for line in SETS[qset].read_text(encoding="utf-8").splitlines() if line.strip()]
     if ids:
         questions = [q for q in questions if q["id"] in ids]
     con = duckdb.connect(str(DB_PATH), read_only=True)
