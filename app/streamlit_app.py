@@ -13,7 +13,6 @@ import os  # noqa: E402
 
 import pandas as pd  # noqa: E402
 import streamlit as st  # noqa: E402
-
 from charts import answer_chart, monthly_chart  # noqa: E402
 
 st.set_page_config(page_title="Basira · AI Data Analyst", page_icon="🔎", layout="wide")
@@ -171,7 +170,7 @@ st.markdown(f"<p class='basira-sub'>{t['sub']}</p>", unsafe_allow_html=True)
 k = kpis()
 cols = st.columns(5)
 values = [f"{k['revenue'] / 1e6:.1f}M", f"{k['orders'] / 1e3:.1f}k", f"{k['customers'] / 1e3:.1f}k", f"{k['score']:.2f}", f"{k['late']:.1f}%"]
-for col, label, value in zip(cols, t["kpi"], values):
+for col, label, value in zip(cols, t["kpi"], values, strict=True):
     col.metric(label, value)
 
 ask_tab, brief_tab, how_tab = st.tabs([t["ask_tab"], t["brief_tab"], t["how_tab"]])

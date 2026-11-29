@@ -21,7 +21,7 @@ def test_complete_months_skip_sparse_edges():
     assert comp[-1] == "2018-08"  # data stops mid-October 2018; Sep/Oct have no delivered orders
     # consecutive months, no gaps
     months = pd.to_datetime(comp)
-    assert all((b.year - a.year) * 12 + b.month - a.month == 1 for a, b in zip(months, months[1:]))
+    assert all((b.year - a.year) * 12 + b.month - a.month == 1 for a, b in zip(months[:-1], months[1:], strict=True))
 
 
 def test_root_cause_parts_add_up():

@@ -277,7 +277,7 @@ def write_insights(language: str = "en", n: int = 5) -> list[dict]:
     system = INSIGHTS_SYSTEM.format(lang_rule=LANG_RULE[language], n=n)
     prompt = f"Candidate findings:\n{listing}"
 
-    for attempt in range(2):
+    for _attempt in range(2):
         picked = chat_json(system, prompt, effort="medium").get("insights", [])
         results, bad_numbers = [], []
         for item in picked[:n]:
