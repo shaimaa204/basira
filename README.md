@@ -19,7 +19,7 @@ question ─► Router ─► Analyst ──(SQL error: fix and retry)──► 
 | Agent | Job |
 | --- | --- |
 | Router | Detects the language in code (never guessed by the LLM); sends questions about store concepts straight to the Analyst and asks the LLM only about the rest |
-| Analyst | Writes DuckDB SQL from the schema, runs it in a read-only sandbox, fixes its own errors |
+| Analyst | Writes DuckDB SQL from the schema, runs it in a sandbox (one SELECT statement, read-only database, no access to files outside it), fixes its own errors |
 | Critic | Rule checks in code (empty results, missing delivered filter, 0%/100% percentages, averaging order-level values over item-level rows) + an LLM review of whether the SQL answers the question |
 | Analysis | Runs the code-based analyses (insights, root cause, forecast); the LLM only extracts the metric, month and horizon |
 | Reporter | Explains the result. Totals, shares and growth are computed in Python and passed in as facts, so the LLM does no arithmetic |
@@ -45,7 +45,19 @@ Example: June 2018 revenue fell 121,466.83 BRL (-12.4%) vs May. 78% of the fall 
 
 **An honest forecast.** The first version used a trend model only. Its backtest on the last 3 months was worse than simply repeating last month (16.7% vs 14.5% error), because it extrapolated 2017's fast growth into a flatter 2018. Model choice now goes through a rolling backtest over four origins: the damped trend wins for revenue (9.6% vs 10.8% naive) and simple smoothing wins for orders (6.5% vs 7.0%). Twenty months are too few to learn yearly seasonality, and the forecast says so.
 
-Tests for the analysis code (no LLM needed): `python -m pytest -q`.
+## Tests
+
+```bat
+python -m pytest -q
+```
+
+36 tests, none of which call the LLM or need an API key:
+- **SQL safety:** only single SELECT queries run, and LLM-written SQL cannot read files on the server (e.g. `read_text('.env')`).
+- **Critic rules:** each code check, including the item-level averaging bug described above.
+- **Grounding:** number extraction (Arabic digits, "million"/"مليون") and flagging of invented numbers.
+- **Analyses:** root cause parts add up, incomplete months are refused, the forecast beats the naive baseline in backtest.
+
+Tests that need the database are skipped until it exists (`python -m basira.data.bootstrap`). GitHub Actions runs `ruff check .` and the full suite on every push and pull request.
 
 ## Evaluation
 
@@ -141,8 +153,10 @@ basira/
 │   ├── insights/       # auto-insights, root cause, forecasting (pure Python)
 │   ├── facts.py        # numbers computed in code for the reporter
 │   ├── grounding.py    # checks every number in the answer
-│   ├── tools/          # read-only SQL runner
+│   ├── tools/          # sandboxed SQL runner
 │   └── data/           # loading + schema description
+├── app/                # Streamlit web interface
 ├── eval/               # benchmark + evaluation runner
+├── tests/              # pytest suite (no LLM needed)
 └── data/raw/           # Olist CSVs (not in git)
 ```
