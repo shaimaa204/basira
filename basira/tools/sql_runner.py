@@ -37,7 +37,10 @@ def check_safe(sql: str) -> None:
 def run_sql(sql: str) -> pd.DataFrame:
     sql = clean_sql(sql)
     check_safe(sql)
-    con = duckdb.connect(str(DB_PATH), read_only=True)
+    # read_only stops writes to the database, but DuckDB table functions such as
+    # read_text() / read_csv() can still read any file on the server (e.g. .env).
+    # Disabling external access limits queries to the tables inside the database.
+    con = duckdb.connect(str(DB_PATH), read_only=True, config={"enable_external_access": False})
     try:
         return con.execute(sql).df()
     finally:
